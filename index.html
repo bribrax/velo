@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0c0e11">
+<title>Vélo connecté</title>
+<style>
+  :root{
+    --bg:#0c0e11; --panel:#15181d; --panel2:#1c2027; --line:#2a2f38;
+    --txt:#eef1f5; --dim:#8b93a1; --watt:#ff6b2c; --cad:#36c5b4; --couple:#f5c542;
+    --ok:#3ccf6e; --err:#ff4d5e; --warn:#f5a524;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,sans-serif}
+  body{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+  .num{font-variant-numeric:tabular-nums}
+  header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+  .pill{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--dim);flex:1;min-width:0}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--err);flex:none}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .dot.wait{background:var(--warn)}
+  .bat{font-size:14px;color:var(--dim)}
+  button{font:inherit;color:var(--txt);background:var(--panel2);border:1px solid var(--line);
+    border-radius:12px;padding:10px 14px;font-weight:600}
+  button:active{transform:scale(.97)}
+  button.main{background:var(--watt);border-color:var(--watt);color:#111}
+  button.small{padding:7px 11px;font-size:14px}
+  main{flex:1;overflow-y:auto;padding:14px 14px 90px}
+  section{display:none} section.vis{display:block}
+  nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:rgba(12,14,17,.94);
+    border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);backdrop-filter:blur(8px)}
+  nav button{flex:1;border:0;border-radius:0;background:none;color:var(--dim);padding:14px 0;font-size:15px}
+  nav button.vis{color:var(--watt)}
+
+  /* ---- Vélo ---- */
+  .big{text-align:center;padding:6px 0 0}
+  .big .val{font-size:min(38vw,230px);font-weight:800;line-height:.95;color:var(--watt);letter-spacing:-4px}
+  .big .unit{font-size:16px;color:var(--dim);margin-top:4px}
+  .row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px}
+  .tile .v{font-size:min(11vw,54px);font-weight:700;line-height:1}
+  .tile .l{font-size:12px;color:var(--dim);margin-top:6px}
+  canvas{width:100%;display:block}
+  #spark{height:110px}
+  .banner{display:none;background:#3a2410;border:1px solid var(--warn);color:#ffd9a8;border-radius:12px;
+    padding:10px 12px;margin-bottom:12px;font-size:14px}
+  .rec{display:flex;gap:10px;align-items:center;margin-top:12px}
+  .rec .t{flex:1;color:var(--dim)}
+  button.recon{background:var(--err);border-color:var(--err)}
+
+  /* ---- Analyse ---- */
+  #polar{height:min(92vw,520px)}
+  #temps{height:170px}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .stats div{background:var(--panel2);border-radius:10px;padding:9px 11px;font-size:14px;color:var(--dim)}
+  .stats b{display:block;color:var(--txt);font-size:20px}
+  .legend{display:flex;gap:14px;font-size:12px;color:var(--dim);margin:6px 2px}
+  .legend i{display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:middle}
+  h3{margin:18px 2px 8px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+
+  /* ---- Réglages ---- */
+  .step{margin-bottom:10px}
+  .step .h{display:flex;align-items:center;gap:10px;font-weight:600}
+  .step .n{width:26px;height:26px;border-radius:50%;background:var(--panel2);display:grid;place-items:center;font-size:13px;flex:none}
+  .step.done .n{background:var(--ok);color:#111}
+  .step p{color:var(--dim);font-size:14px;margin:8px 0 10px}
+  .inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input{font:inherit;color:var(--txt);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 10px;width:110px}
+  .live{font-size:14px;color:var(--dim)} .live b{color:var(--txt)}
+  #journal{font:12px ui-monospace,Menlo,monospace;color:var(--dim);max-height:180px;overflow:auto;white-space:pre-wrap}
+  .err{color:var(--err)} .okc{color:var(--ok)}
+  #toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);
+    padding:10px 14px;border-radius:12px;font-size:14px;max-width:90vw;opacity:0;transition:opacity .25s;pointer-events:none}
+  #toast.show{opacity:1}
+  table{width:100%;border-collapse:collapse;font-size:14px} td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}
+  th:first-child,td:first-child{text-align:left}
+  @media (orientation:landscape) and (max-height:500px){
+    .big .val{font-size:min(30vh,200px)} #v-velo.vis{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;align-items:center}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="pill"><span class="dot" id="dot"></span><span id="statut">Déconnecté</span></div>
+  <span class="bat num" id="bat"></span>
+  <button class="small" id="demo">Démo</button>
+  <button class="main small" id="connect">Connecter</button>
+</header>
+
+<main>
+  <!-- ================= VÉLO ================= -->
+  <section id="v-velo" class="vis">
+    <div>
+      <div class="banner" id="banner"></div>
+      <div class="big"><div class="val num" id="p3">—</div><div class="unit">watts · moyenne 3 s</div></div>
+    </div>
+    <div>
+      <div class="row">
+        <div class="card tile"><div class="v num" id="cad" style="color:var(--cad)">—</div><div class="l">tr/min</div></div>
+        <div class="card tile"><div class="v num" id="ptour">—</div><div class="l">W dernier tour</div></div>
+        <div class="card tile"><div class="v num" id="cmax" style="color:var(--couple)">—</div><div class="l">N·m max</div></div>
+      </div>
+      <div class="card"><canvas id="spark"></canvas></div>
+      <div class="rec">
+        <button id="rec">● Enregistrer</button>
+        <span class="t num" id="rect">pas d'enregistrement</span>
+        <button id="export" class="small">CSV</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ANALYSE ================= -->
+  <section id="v-analyse">
+    <div class="card"><canvas id="polar"></canvas>
+      <div class="legend"><span><i style="background:var(--couple)"></i>dernier tour</span>
+        <span><i style="background:#7c8594"></i>moyenne 10 tours</span><span><i style="background:var(--txt)"></i>manivelle</span></div>
+    </div>
+    <h3>10 dernières secondes</h3>
+    <div class="card"><canvas id="temps"></canvas>
+      <div class="legend"><span><i style="background:var(--watt)"></i>puissance instantanée (W)</span>
+        <span><i style="background:var(--couple)"></i>couple (N·m ×10)</span></div>
+    </div>
+    <div class="stats">
+      <div>Couple max<b class="num" id="s-cmax">—</b></div>
+      <div>Angle du max<b class="num" id="s-amax">—</b></div>
+      <div>Angle actuel<b class="num" id="s-ang">—</b></div>
+      <div>Tours<b class="num" id="s-tours">—</b></div>
+      <div>Énergie (session)<b class="num" id="s-kj">—</b></div>
+      <div>Paquets / s<b class="num" id="s-hz">—</b></div>
+    </div>
+  </section>
+
+  <!-- ================= RÉGLAGES ================= -->
+  <section id="v-reglages">
+    <div class="card step" id="st1"><div class="h"><span class="n">1</span>Longueur de manivelle</div>
+      <p>Écrite sur la manivelle (ex. 172.5). Sert de bras de levier pour la calibration.</p>
+      <div class="inline"><input id="lmm" type="number" step="0.5" value="172.5" inputmode="decimal"> mm
+        <button onclick="envoyerL()">Envoyer</button></div></div>
+
+    <div class="card step" id="st2"><div class="h"><span class="n">2</span>Angle de la manivelle</div>
+      <p>a) Pédale gauche <b>tout en bas</b>, vélo immobile.<br>b) Manivelle gauche <b>horizontale vers l'avant</b>, immobile.</p>
+      <div class="inline"><button onclick="cmd('a1')">a) En bas</button><button onclick="cmd('a2')">b) À l'avant</button>
+        <span class="live">angle : <b class="num" id="r-ang">—</b></span></div></div>
+
+    <div class="card step" id="st3"><div class="h"><span class="n">3</span>Tare</div>
+      <p>Manivelle horizontale vers l'avant, <b>rien sur la pédale</b>.</p>
+      <div class="inline"><button onclick="cmd('t')">Faire la tare</button>
+        <span class="live">couple : <b class="num" id="r-c1">—</b> N·m</span></div></div>
+
+    <div class="card step" id="st4"><div class="h"><span class="n">4</span>Calibration</div>
+      <p>Même position, accroche la masse connue à la pédale.</p>
+      <div class="inline"><input id="masse" type="number" value="5000" inputmode="decimal"> g
+        <button onclick="calibrer()">Calibrer</button></div>
+      <p class="live" style="margin-top:10px">attendu : <b class="num" id="r-att">—</b> N·m · mesuré : <b class="num" id="r-c2">—</b> N·m</p></div>
+
+    <div class="card step"><div class="h"><span class="n">⚙</span>Capteur</div>
+      <p id="etat" class="live">État inconnu — connecte le capteur.</p>
+      <div class="inline"><button onclick="cmd('z')">Zéro auto on/off</button><button onclick="cmd('s')">Actualiser</button><button onclick="cmd('d')">Diagnostic</button></div></div>
+
+    <h3>Comparaison avec une référence</h3>
+    <div class="card">
+      <p class="live" style="margin-top:0">Pédale à puissance stable, entre la valeur de la référence, puis mesure 30 s. Objectif : écart ≤ 5 %.</p>
+      <div class="inline"><input id="ref" type="number" placeholder="réf. W" inputmode="decimal"> W
+        <button id="mesref" onclick="mesurerRef()">Mesurer 30 s</button></div>
+      <table style="margin-top:10px"><thead><tr><th>#</th><th>Réf.</th><th>Mesuré</th><th>Écart</th></tr></thead><tbody id="tref"></tbody></table>
+    </div>
+
+    <h3>Journal</h3>
+    <div class="card"><div id="journal"></div></div>
+  </section>
+</main>
+
+<nav>
+  <button class="vis" data-v="v-velo">Vélo</button>
+  <button data-v="v-analyse">Analyse</button>
+  <button data-v="v-reglages">Réglages</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+// ====================================================================
+//  Bluetooth : UUID du firmware XIAO_Velo_v2
+// ====================================================================
+const SVC  = '19b10000-e8f2-537e-4f6c-d104768a1214';
+const DATA = '19b10001-e8f2-537e-4f6c-d104768a1214';
+const CMD  = '19b10002-e8f2-537e-4f6c-d104768a1214';
+const ETAT = '19b10003-e8f2-537e-4f6c-d104768a1214';
+const FL = {HX:1, ANGLE:2, CALIB:4, IMU:8, ZERO:16, TOUR:32};
+
+const $ = id => document.getElementById(id);
+let device = null, cmdChr = null, voulu = false, demoTimer = null, file = Promise.resolve();
+let L_mm = 172.5;
+
+// ---------- état des mesures ----------
+const S = {
+  derniers: [],            // {t, p} pour la moyenne 3 s
+  temps: [],               // {t, p, c} 10 s pour le graphe
+  hist: [],                // moyenne 3 s, un point / 250 ms, 60 s
+  tourCourant: new Array(72).fill(null),
+  dernierTour: null, moyTours: null,
+  angPrec: null, pk: null, nbPaquets: 0, hz: 0, energie: 0, tPrec: null,
+  rec: null, recT0: 0,
+};
+
+// ====================================================================
+//  Connexion
+// ====================================================================
+async function connecter() {
+  if (!navigator.bluetooth) { toast("Web Bluetooth absent : ouvre cette page dans l'app Bluefy", true); return; }
+  if (device && device.gatt.connected) { voulu = false; device.gatt.disconnect(); return; }
+  arreterDemo();
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{services: [SVC]}, {namePrefix: 'XIAO-Velo'}],
+      optionalServices: [SVC, 'battery_service', 'cycling_power']
+    });
+    device.addEventListener('gattserverdisconnected', perdu);
+    voulu = true;
+    await ouvrir();
+  } catch (e) { statut('Déconnecté', ''); if (e.name !== 'NotFoundError') toast('Connexion : ' + e.message, true); }
+}
+
+async function ouvrir() {
+  statut('Connexion…', 'wait');
+  const gatt = await device.gatt.connect();
+  const svc = await gatt.getPrimaryService(SVC);
+  const data = await svc.getCharacteristic(DATA);
+  cmdChr = await svc.getCharacteristic(CMD);
+  const etat = await svc.getCharacteristic(ETAT);
+  data.addEventListener('characteristicvaluechanged', e => recevoir(e.target.value));
+  etat.addEventListener('characteristicvaluechanged', e => message(new TextDecoder().decode(e.target.value)));
+  await data.startNotifications();
+  await etat.startNotifications();
+  try {
+    const bs = await gatt.getPrimaryService('battery_service');
+    const bl = await bs.getCharacteristic('battery_level');
+    batterie((await bl.readValue()).getUint8(0));
+    bl.addEventListener('characteristicvaluechanged', e => batterie(e.target.value.getUint8(0)));
+    await bl.startNotifications();
+  } catch (e) { log('batterie indisponible : ' + e.message); }
+  statut(device.name || 'XIAO-Velo', 'on');
+  $('connect').textContent = 'Couper';
+  garderEcran();
+  cmd('s');
+}
+
+async function perdu() {
+  cmdChr = null;
+  $('connect').textContent = 'Connecter';
+  if (!voulu) { statut('Déconnecté', ''); return; }
+  for (let i = 1; i <= 10 && voulu; i++) {          // reconnexion automatique
+    statut('Reconnexion ' + i + '/10…', 'wait');
+    await new Promise(r => setTimeout(r, 1500));
+    try { await ouvrir(); return; } catch (e) {}
+  }
+  statut('Perdu — touche Connecter', '');
+}
+
+function cmd(txt) {
+  if (demoTimer) { demoCmd(txt); return; }
+  if (!cmdChr) { toast("Pas connecté", true); return; }
+  log('> ' + txt);
+  const v = new TextEncoder().encode(txt);
+  file = file.then(() => (cmdChr.writeValueWithResponse ? cmdChr.writeValueWithResponse(v) : cmdChr.writeValue(v)))
+             .catch(e => toast('Envoi : ' + e.message, true));
+}
+function envoyerL() { L_mm = parseFloat($('lmm').value); cmd('l' + L_mm); }
+function calibrer() { const g = parseFloat($('masse').value); if (g > 0) cmd('c' + g); attendu(); }
+function attendu() { const g = parseFloat($('masse').value) || 0; $('r-att').textContent = (g / 1000 * 9.81 * L_mm / 1000).toFixed(2); }
+
+// ====================================================================
+//  Réception du paquet (20 octets, little-endian)
+// ====================================================================
+function recevoir(dv) {
+  const p = {
+    t: dv.getUint32(0, true), angle: dv.getUint16(4, true) / 100, cad: dv.getInt16(6, true) / 10,
+    couple: dv.getInt16(8, true) / 100, pInst: dv.getInt16(10, true), pTour: dv.getInt16(12, true),
+    tours: dv.getUint16(14, true), cmax: dv.getInt16(16, true) / 10, amax: dv.getUint8(18) * 2, fl: dv.getUint8(19)
+  };
+  S.nbPaquets++;
+  const angleOK = p.fl & FL.ANGLE;
+
+  // moyenne 3 s et graphes
+  S.derniers.push({t: p.t, p: p.pInst});
+  while (S.derniers.length && p.t - S.derniers[0].t > 3000) S.derniers.shift();
+  S.temps.push({t: p.t, p: p.pInst, c: p.couple});
+  while (S.temps.length && p.t - S.temps[0].t > 10000) S.temps.shift();
+  if (S.tPrec !== null && p.t > S.tPrec) S.energie += Math.max(0, p.pInst) * (p.t - S.tPrec) / 1000;
+  S.tPrec = p.t;
+
+  // couple en fonction de l'angle (cases de 5°)
+  if (angleOK) {
+    if (S.angPrec !== null && S.angPrec > 300 && p.angle < 60 && p.cad > 5) finTour();
+    S.tourCourant[Math.floor(p.angle / 5) % 72] = p.couple;
+    S.angPrec = p.angle;
+  }
+  S.pk = p;
+  if (S.rec) S.rec.push([p.t, p.angle.toFixed(2), p.cad.toFixed(1), p.couple.toFixed(2), p.pInst, p.pTour, p.tours,
+                         p.cmax.toFixed(1), p.amax, p.fl, $('ref').value || '']);
+}
+
+function finTour() {
+  const t = S.tourCourant;
+  for (let i = 0; i < 72; i++) if (t[i] === null) t[i] = t[(i + 71) % 72] ?? 0;   // trous
+  S.dernierTour = t.slice();
+  S.moyTours = S.moyTours ? S.moyTours.map((m, i) => 0.9 * m + 0.1 * t[i]) : t.slice();
+  S.tourCourant = new Array(72).fill(null);
+}
+
+function message(m) {
+  log('< ' + m);
+  if (m.startsWith('ETAT:')) {
+    const e = Object.fromEntries(m.slice(5).split(';').map(x => x.split('=')));
+    L_mm = parseFloat(e.L) || L_mm; $('lmm').value = L_mm; attendu();
+    $('etat').innerHTML = `HX711 ${e.hx == 1 ? '<span class=okc>OK</span>' : '<span class=err>KO</span>'} ·
+      IMU ${e.imu == 1 ? '<span class=okc>OK</span>' : '<span class=err>KO</span>'} ·
+      angle ${e.angle == 1 ? 'réglé' : 'à régler'} · calib ${parseFloat(e.k) ? 'faite' : 'à faire'}<br>
+      zéro auto ${e.zero == 1 ? 'ON' : 'OFF'} (${e.nz} recalages) · batterie ${e.bat} V · ${e.tours} tours`;
+    $('st1').classList.add('done');
+    $('st2').classList.toggle('done', e.angle == 1);
+    $('st4').classList.toggle('done', !!parseFloat(e.k));
+    return;
+  }
+  toast(m.replace(/^(OK|ERR):/, ''), m.startsWith('ERR'));
+  if (m.startsWith('OK:tare')) $('st3').classList.add('done');
+  if (m.startsWith('OK')) setTimeout(() => cmd('s'), 400);
+}
+
+// ====================================================================
+//  Affichage (≈ 15 images/s)
+// ====================================================================
+function moy3() { const d = S.derniers; return d.length ? d.reduce((a, x) => a + x.p, 0) / d.length : 0; }
+
+function afficher() {
+  const p = S.pk;
+  if (p) {
+    const angleOK = p.fl & FL.ANGLE, calOK = p.fl & FL.CALIB, hxOK = p.fl & FL.HX;
+    const m3 = moy3();
+    $('p3').textContent = angleOK && calOK ? Math.max(0, Math.round(m3)) : '—';
+    $('cad').textContent = angleOK ? Math.max(0, Math.round(p.cad)) : '—';
+    $('ptour').textContent = angleOK && calOK ? Math.max(0, p.pTour) : '—';
+    $('cmax').textContent = calOK && p.pTour > 0 ? p.cmax.toFixed(0) : '—';
+    const w = [];
+    if (!hxOK) w.push('Jauges : HX711 ne répond pas');
+    if (!(p.fl & FL.IMU)) w.push('IMU ne répond pas');
+    else if (!angleOK) w.push('Angle pas réglé → Réglages, étape 2');
+    if (!calOK) w.push('Couple pas calibré → Réglages, étapes 3 et 4');
+    $('banner').style.display = w.length ? 'block' : 'none';
+    $('banner').textContent = w.join(' · ');
+    $('s-cmax').textContent = p.cmax.toFixed(1) + ' N·m';
+    $('s-amax').textContent = p.amax + '°';
+    $('s-ang').textContent = Math.round(p.angle) + '°';
+    $('s-tours').textContent = p.tours;
+    $('s-kj').textContent = (S.energie / 1000).toFixed(1) + ' kJ';
+    $('r-ang').textContent = angleOK ? Math.round(p.angle) + '°' : '—';
+    const c = moyenneCouple(500).toFixed(2);
+    $('r-c1').textContent = c; $('r-c2').textContent = c;
+  }
+  if (S.rec) { const s = Math.floor((Date.now() - S.recT0) / 1000);
+    $('rect').textContent = `● ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} · ${S.rec.length} lignes`; }
+  const vis = document.querySelector('section.vis').id;
+  if (vis === 'v-velo') dessinerSpark();
+  if (vis === 'v-analyse') { dessinerPolaire(); dessinerTemps(); }
+}
+function moyenneCouple(ms) {
+  const d = S.temps; if (!d.length) return 0;
+  const t1 = d[d.length - 1].t; let s = 0, n = 0;
+  for (let i = d.length - 1; i >= 0 && t1 - d[i].t <= ms; i--) { s += d[i].c; n++; }
+  return s / n;
+}
+setInterval(afficher, 66);
+setInterval(() => { S.hz = S.nbPaquets * 2; S.nbPaquets = 0; $('s-hz').textContent = S.hz;
+                    if (S.pk) { S.hist.push(S.pk.fl & FL.ANGLE ? Math.max(0, moy3()) : 0); if (S.hist.length > 240) S.hist.shift(); } }, 500);
+
+// ---------- canvas ----------
+function prep(cv) {
+  const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * r || cv.height !== h * r) { cv.width = w * r; cv.height = h * r; }
+  const g = cv.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+  return [g, w, h];
+}
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+function dessinerSpark() {
+  const [g, w, h] = prep($('spark')); const d = S.hist;
+  const max = Math.max(100, ...d) * 1.15;
+  g.strokeStyle = css('--line'); g.lineWidth = 1; g.fillStyle = css('--dim'); g.font = '11px -apple-system,sans-serif';
+  for (const v of [0.5, 1]) { const y = h - v * (h - 14) ; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+    g.fillText(Math.round(v * max) + ' W', 4, y + 12); }
+  if (d.length < 2) { g.fillText('60 s de puissance', w / 2 - 50, h / 2); return; }
+  const x = i => w - (d.length - 1 - i) * (w / 239), y = v => h - v / max * (h - 14);
+  const grad = g.createLinearGradient(0, 0, 0, h); grad.addColorStop(0, 'rgba(255,107,44,.45)'); grad.addColorStop(1, 'rgba(255,107,44,0)');
+  g.beginPath(); g.moveTo(x(0), h); d.forEach((v, i) => g.lineTo(x(i), y(v))); g.lineTo(x(d.length - 1), h); g.fillStyle = grad; g.fill();
+  g.beginPath(); d.forEach((v, i) => i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v))); g.strokeStyle = css('--watt'); g.lineWidth = 2.5; g.stroke();
+}
+
+function dessinerPolaire() {
+  const [g, w, h] = prep($('polar'));
+  const cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 22, r0 = R * 0.38;
+  const toutes = [...(S.dernierTour || []), ...(S.moyTours || [])].filter(v => v !== null);
+  const cm = Math.max(20, ...toutes.map(Math.abs)) * 1.1;
+  const rad = c => r0 + (R - r0) * c / cm;
+  const pt = (deg, r) => [cx + r * Math.sin(deg * Math.PI / 180), cy - r * Math.cos(deg * Math.PI / 180)];
+  // grille
+  g.strokeStyle = css('--line'); g.lineWidth = 1; g.fillStyle = css('--dim'); g.font = '11px -apple-system,sans-serif';
+  for (const c of [0, cm / 2, cm]) { g.beginPath(); g.arc(cx, cy, Math.max(4, rad(c)), 0, 7); g.stroke();
+    g.fillText(c === 0 ? '0' : Math.round(c) + ' N·m', cx + 4, cy - rad(c) - 3); }
+  g.fillText('haut', cx - 12, 12); g.fillText('bas', cx - 9, h - 4); g.fillText('avant →', w - 52, h - 4);
+  const courbe = (arr, col, lw) => { if (!arr) return; g.beginPath();
+    for (let i = 0; i <= 72; i++) { const [x, y] = pt(i * 5 + 2.5, rad(arr[i % 72] ?? 0)); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.strokeStyle = col; g.lineWidth = lw; g.stroke(); };
+  courbe(S.moyTours, '#7c8594', 2);
+  courbe(S.dernierTour, css('--couple'), 3);
+  // manivelle en direct + vecteur couple
+  const p = S.pk;
+  if (p && (p.fl & FL.ANGLE)) {
+    const [mx, my] = pt(p.angle, r0 * 0.92);
+    g.strokeStyle = css('--txt'); g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); g.moveTo(cx, cy); g.lineTo(mx, my); g.stroke();
+    g.fillStyle = css('--txt'); g.beginPath(); g.arc(cx, cy, 9, 0, 7); g.fill();
+    g.fillStyle = css('--watt'); g.beginPath(); g.arc(mx, my, 8, 0, 7); g.fill();
+    const [kx, ky] = pt(p.angle, rad(p.couple));
+    g.fillStyle = css('--couple'); g.beginPath(); g.arc(kx, ky, 6, 0, 7); g.fill();
+    if (p.pTour > 0) { const [ax, ay] = pt(p.amax, R + 12); g.fillStyle = css('--couple'); g.fillText('max', ax - 10, ay + 4); }
+  }
+}
+
+function dessinerTemps() {
+  const [g, w, h] = prep($('temps')); const d = S.temps;
+  if (d.length < 2) return;
+  const t1 = d[d.length - 1].t, vals = d.flatMap(x => [x.p, x.c * 10]);
+  const max = Math.max(50, ...vals) * 1.1, min = Math.min(-0.12 * max, ...vals) * 1.1;
+  const x = t => w - (t1 - t) / 10000 * w, y = v => 6 + (max - v) / (max - min) * (h - 12);
+  g.strokeStyle = css('--line'); g.beginPath(); g.moveTo(0, y(0)); g.lineTo(w, y(0)); g.stroke();
+  g.fillStyle = css('--dim'); g.font = '11px -apple-system,sans-serif'; g.fillText(Math.round(max / 1.1) + '', 4, 16); g.fillText('0', 4, y(0) - 3);
+  const ligne = (f, col) => { g.beginPath(); d.forEach((q, i) => i ? g.lineTo(x(q.t), y(f(q))) : g.moveTo(x(q.t), y(f(q))));
+    g.strokeStyle = col; g.lineWidth = 2; g.stroke(); };
+  ligne(q => q.c * 10, css('--couple'));
+  ligne(q => q.p, css('--watt'));
+}
+
+// ====================================================================
+//  Enregistrement, export, comparaison
+// ====================================================================
+$('rec').onclick = () => {
+  if (S.rec) { $('rec').textContent = '● Enregistrer'; $('rec').classList.remove('recon');
+    S.recFini = S.rec; $('rect').textContent = `terminé · ${S.recFini.length} lignes`; S.rec = null; return; }
+  S.rec = []; S.recFini = null; S.recT0 = Date.now(); $('rec').textContent = '■ Stop'; $('rec').classList.add('recon');
+};
+$('export').onclick = async () => {
+  const lignes = S.rec || S.recFini;
+  if (!lignes || !lignes.length) { toast("Rien d'enregistré", true); return; }
+  const tete = 't_ms,angle_deg,cadence_rpm,couple_Nm,p_inst_W,p_tour_W,tours,couple_max_Nm,angle_max_deg,flags,ref_W';
+  const csv = tete + '\n' + lignes.map(l => l.join(',')).join('\n');
+  const nom = 'velo_' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.csv';
+  const f = new File([csv], nom, {type: 'text/csv'});
+  try { if (navigator.canShare && navigator.canShare({files: [f]})) { await navigator.share({files: [f], title: nom}); return; } } catch (e) {}
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = nom; a.click(); toast('CSV téléchargé'); }
+  catch (e) { await navigator.clipboard.writeText(csv); toast('CSV copié dans le presse-papiers'); }
+};
+
+let nRef = 0;
+function mesurerRef() {
+  const ref = parseFloat($('ref').value);
+  if (!(ref > 0)) { toast('Entre la puissance de référence', true); return; }
+  if (!S.pk) { toast('Pas de données', true); return; }
+  const b = $('mesref'); b.disabled = true;
+  const t0 = S.pk.t, vals = [];
+  const iv = setInterval(() => {
+    const p = S.pk; if (p) vals.push(p.pInst);
+    const reste = 30 - Math.floor((p.t - t0) / 1000);
+    b.textContent = 'Mesure… ' + Math.max(0, reste) + ' s';
+    if (reste <= 0) {
+      clearInterval(iv); b.disabled = false; b.textContent = 'Mesurer 30 s';
+      const m = vals.reduce((a, v) => a + v, 0) / vals.length, e = (m - ref) / ref * 100;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${++nRef}</td><td>${ref}</td><td>${m.toFixed(0)}</td><td class="${Math.abs(e) <= 5 ? 'okc' : 'err'}">${e >= 0 ? '+' : ''}${e.toFixed(1)} %</td>`;
+      $('tref').prepend(tr);
+    }
+  }, 20);
+}
+
+// ====================================================================
+//  Divers
+// ====================================================================
+function statut(t, cls) { $('statut').textContent = t; $('dot').className = 'dot ' + (cls || ''); }
+function batterie(pct) { $('bat').textContent = '🔋 ' + pct + ' %'; $('bat').style.color = pct < 20 ? css('--err') : ''; }
+function log(t) { const j = $('journal'); j.textContent = (new Date().toLocaleTimeString() + ' ' + t + '\n' + j.textContent).slice(0, 4000); }
+let tt; function toast(t, err) { const e = $('toast'); e.textContent = t; e.className = 'show' + (err ? ' err' : ''); clearTimeout(tt); tt = setTimeout(() => e.className = '', 2600); log((err ? '! ' : '') + t); }
+async function garderEcran() { try { await navigator.wakeLock.request('screen'); } catch (e) {} }
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button, section').forEach(x => x.classList.remove('vis'));
+  b.classList.add('vis'); $(b.dataset.v).classList.add('vis');
+});
+$('connect').onclick = connecter;
+$('masse').oninput = attendu; attendu();
+
+// ====================================================================
+//  Mode démo : fabrique de vrais paquets de 20 octets (même décodage)
+// ====================================================================
+let demo = {th: 3, t: 0, tours: 0, E: 0, T0: 0, pTour: 0, cmax: 0, amax: 0, cMaxC: 0, aMaxC: 0, cal: true, angle: true};
+function lancerDemo() {
+  if (demoTimer) { arreterDemo(); return; }
+  if (device && device.gatt.connected) { voulu = false; device.gatt.disconnect(); }
+  statut('Démo', 'on'); batterie(82); $('demo').textContent = 'Stop démo'; garderEcran();
+  demoTimer = setInterval(() => {
+    for (let k = 0; k < 4; k++) {               // 4 pas de 5 ms par paquet
+      const rpm = 88 + 8 * Math.sin(demo.t / 7000), w0 = rpm * Math.PI / 30;
+      const w = w0 * (1 + 0.08 * Math.sin(2 * demo.th));
+      const c = 42 * Math.max(0, Math.sin(demo.th + 0.15)) ** 1.4 - 4 + (Math.random() - .5) * 1.5;
+      demo.E += 2 * c * w * 0.005; if (c > demo.cMaxC) { demo.cMaxC = c; demo.aMaxC = demo.th; }
+      const prec = demo.th; demo.th = (demo.th + w * 0.005) % (2 * Math.PI); demo.t += 5;
+      if (demo.th < prec) { const T = (demo.t - demo.T0) / 1000;
+        if (demo.T0) { demo.pTour = demo.E / T; demo.cmax = demo.cMaxC; demo.amax = demo.aMaxC; demo.tours++; }
+        demo.T0 = demo.t; demo.E = 0; demo.cMaxC = 0; }
+      demo.c = c; demo.w = w;
+    }
+    const b = new DataView(new ArrayBuffer(20));
+    b.setUint32(0, demo.t, true); b.setUint16(4, Math.round(demo.th * 18000 / Math.PI) % 36000, true);
+    b.setInt16(6, Math.round(demo.w * 300 / Math.PI), true); b.setInt16(8, Math.round(demo.c * 100), true);
+    b.setInt16(10, Math.round(2 * demo.c * demo.w), true); b.setInt16(12, Math.round(demo.pTour), true);
+    b.setUint16(14, demo.tours, true); b.setInt16(16, Math.round(demo.cmax * 10), true);
+    b.setUint8(18, Math.floor(demo.amax * 90 / Math.PI)); b.setUint8(19, FL.HX | FL.IMU | FL.ZERO | (demo.angle ? FL.ANGLE : 0) | (demo.cal ? FL.CALIB : 0));
+    recevoir(b);
+  }, 20);
+  demoCmd('s');
+}
+function arreterDemo() { if (!demoTimer) return; clearInterval(demoTimer); demoTimer = null; $('demo').textContent = 'Démo'; statut('Déconnecté', ''); }
+function demoCmd(t) {
+  log('> ' + t + ' (démo)');
+  const r = {a1: 'OK:bas note', a2: 'OK:angle regle', t: 'OK:tare faite', z: 'OK:zero auto ON', d: 'OK:HX711 OK (démo)'}[t] ||
+            (t[0] === 'c' ? 'OK:calibration (démo)' : t[0] === 'l' ? 'OK:manivelle ' + t.slice(1) + ' mm' :
+             'ETAT:k=0.00012;L=' + L_mm + ';hx=1;imu=1;bas=1;avant=1;angle=1;zero=1;nz=3;bat=4.02;pct=82;tours=' + demo.tours);
+  setTimeout(() => message(r), 150);
+}
+$('demo').onclick = lancerDemo;
+if (!navigator.bluetooth) log("Web Bluetooth indisponible ici : ouvre la page dans Bluefy (iPhone) ou Chrome (Android/PC). Le mode Démo marche partout.");
+</script>
+</body>
+</html>
